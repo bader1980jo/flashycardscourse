@@ -1,0 +1,129 @@
+---
+alwaysApply: true
+description: "Database interactions must always use Drizzle ORM with the defined schema"
+---
+
+# Drizzle Database Interaction Rules
+
+This project uses **Drizzle ORM** for all database operations. All database interactions MUST follow these guidelines.
+
+## Schema Usage
+
+- **Always use the defined schema** from [src/db/schema.ts](mdc:src/db/schema.ts)
+- **Never write raw SQL queries** - use Drizzle's query builders instead
+- **Import tables and relations** from the schema file: `import { decksTable, cardsTable, decksRelations, cardsRelations } from '@/db/schema'`
+
+## Database Connection
+
+- **Always use the database instance** from [src/db/index.ts](mdc:src/db/index.ts)
+- Import the db instance: `import { db } from '@/db'`
+
+## Required Patterns
+
+### 1. Select Queries
+```typescript
+// Good - Use Drizzle select
+const decks = await db.select().from(decksTable).where(eq(decksTable.userId, userId));
+
+// Bad - Raw SQL
+const decks = await db.execute(sql`SELECT * FROM decks WHERE user_id = ${userId}`);
+```
+
+### 2. Insert Operations
+```typescript
+// Good - Use Drizzle insert
+const [newDeck] = await db.insert(decksTable).values({
+  userId,
+  title,
+  description
+}).returning();
+
+// Bad - Raw SQL
+await db.execute(sql`INSERT INTO decks (user_id, title, description) VALUES (${userId}, ${title}, ${description})`);
+```
+
+### 3. Update Operations
+```typescript
+// Good - Use Drizzle update
+await db.update(decksTable)
+  .set({ title, description, updatedAt: new Date() })
+  .where(eq(decksTable.id, deckId));
+```
+
+### 4. Delete Operations
+```typescript
+// Good - Use Drizzle delete
+await db.delete(decksTable).where(eq(decksTable.id, deckId));
+```
+
+### 5. Relationships and Joins
+```typescript
+// Good - Use Drizzle with relations
+const decksWithCards = await db.query.decksTable.findMany({
+  where: eq(decksTable.userId, userId),
+  with: {
+    cards: true
+  }
+});
+
+// Good - Manual joins when needed
+const result = await db
+  .select()
+  .from(decksTable)
+  .leftJoin(cardsTable, eq(decksTable.id, cardsTable.deckId))
+  .where(eq(decksTable.userId, userId));
+```
+
+## Import Requirements
+
+Always import the necessary Drizzle operators and functions:
+```typescript
+import { eq, and, or, desc, asc, count, like } from 'drizzle-orm';
+import { db } from '@/db';
+import { decksTable, cardsTable } from '@/db/schema';
+```
+
+## Table References
+
+- **Decks table**: `decksTable` 
+- **Cards table**: `cardsTable`
+- **Available columns**: Use TypeScript autocomplete, but key columns include:
+  - `decksTable.id`, `decksTable.userId`, `decksTable.title`, `decksTable.description`
+  - `cardsTable.id`, `cardsTable.deckId`, `cardsTable.front`, `cardsTable.back`
+
+## Error Handling
+
+Always wrap database operations in try-catch blocks:
+```typescript
+try {
+  const result = await db.select().from(decksTable);
+  return result;
+} catch (error) {
+  console.error('Database error:', error);
+  throw new Error('Failed to fetch decks');
+}
+```
+
+## Performance Considerations
+
+- Use `.limit()` for pagination
+- Use specific column selection when you don't need all columns
+- Use indexes defined in the schema appropriately
+- Prefer `findFirst()` over `findMany()` when expecting single results
+
+## NEVER DO
+
+- ❌ Write raw SQL queries
+- ❌ Use string concatenation for dynamic queries
+- ❌ Bypass the schema definitions
+- ❌ Use database drivers directly
+- ❌ Create database connections outside of the db instance
+
+## ALWAYS DO
+
+- ✅ Use Drizzle query builders
+- ✅ Import from the defined schema
+- ✅ Use TypeScript types from schema
+- ✅ Handle errors appropriately
+- ✅ Use relations for complex queries
+- ✅ Follow the established patterns in the codebase

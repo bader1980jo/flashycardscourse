@@ -1,0 +1,62 @@
+---
+alwaysApply: true
+---
+# shadcn/ui Component Library Guidelines
+
+This project uses **shadcn/ui** for all UI elements. The project is already initialized with shadcn/ui using the "new-york" style variant.
+
+## Configuration
+
+The project is configured with:
+- Style: `new-york`
+- TypeScript: Enabled
+- React Server Components: Enabled
+- Tailwind CSS: Configured with CSS variables
+- Icon Library: Lucide React
+- Components path: `@/components/ui`
+- Utils path: `@/lib/utils`
+
+Configuration is stored in [components.json](mdc:components.json).
+
+## Adding New Components
+
+When you need to use a shadcn/ui component that hasn't been installed yet:
+
+1. **Check if the component exists** in `src/components/ui/` first
+2. **If not installed**, use the following command to add it:
+   ```bash
+   npx shadcn@latest add [component-name]
+   ```
+   
+   **Examples:**
+   - `npx shadcn@latest add button`
+   - `npx shadcn@latest add card`
+   - `npx shadcn@latest add dialog`
+   - `npx shadcn@latest add form`
+
+## Usage Guidelines
+
+- **Always use shadcn/ui components** instead of creating custom UI components from scratch
+- Import components from `@/components/ui/[component-name]`
+- Follow the component patterns established by shadcn/ui
+- Customize components by modifying the source in `src/components/ui/` when needed
+- Use Tailwind CSS classes for styling, leveraging the CSS variables setup
+
+## File Structure
+
+- UI components: `src/components/ui/`
+- Utility functions: `src/lib/utils.ts` (contains `cn` helper)
+- Global styles: `src/app/globals.css`
+
+## Common Components Available
+
+Check the `src/components/ui/` directory for already installed components before adding new ones.
+
+## Re-initialization (if needed)
+
+If shadcn/ui needs to be re-initialized for any reason:
+```bash
+npx shadcn@latest init
+```
+
+**Note:** The project is already properly initialized, so this should rarely be needed.

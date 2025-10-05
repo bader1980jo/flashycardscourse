@@ -1,0 +1,113 @@
+---
+alwaysApply: true
+description: "Clerk authentication and data access security guidelines"
+---
+
+# Clerk Authentication & Data Security Rules
+
+This project uses **Clerk** for all authentication and user management. All data access MUST be properly secured to ensure users can only access their own data.
+
+## Authentication Principles
+
+- **Clerk handles ALL authentication** - never implement custom auth
+- **Every protected route/API** must verify user authentication via Clerk
+- **Every database query** that accesses user data must include user ID filtering
+- **Never trust client-side user data** - always get user ID from Clerk's server-side APIs
+
+## Required Patterns
+
+### 1. Getting Authenticated User
+```typescript
+import { auth } from '@clerk/nextjs/server';
+
+// In API routes or server components
+const { userId } = auth();
+if (!userId) {
+  return new Response('Unauthorized', { status: 401 });
+}
+```
+
+### 2. Database Queries with User Filtering
+```typescript
+// ALWAYS filter by userId from Clerk
+const userDecks = await db
+  .select()
+  .from(decksTable)
+  .where(eq(decksTable.userId, userId)); // userId from auth()
+
+// NEVER query without user filtering for user-owned data
+// ❌ BAD: const allDecks = await db.select().from(decksTable);
+```
+
+### 3. API Route Protection
+```typescript
+// Every API route accessing user data must start with:
+const { userId } = auth();
+if (!userId) {
+  return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+}
+
+// Then use userId in all database operations
+```
+
+### 4. Ownership Verification
+```typescript
+// When accessing specific resources, verify ownership:
+const deck = await db.query.decksTable.findFirst({
+  where: and(
+    eq(decksTable.id, deckId),
+    eq(decksTable.userId, userId) // Critical: ensure user owns this deck
+  )
+});
+
+if (!deck) {
+  return NextResponse.json({ error: 'Not found' }, { status: 404 });
+}
+```
+
+## Security Checklist
+
+Before implementing any feature that involves user data:
+
+- [ ] User authentication is verified via `auth()` from Clerk
+- [ ] All database queries include `userId` filtering
+- [ ] No user can access another user's data through any code path
+- [ ] API routes return 401 for unauthenticated requests
+- [ ] Ownership is verified for specific resource access
+- [ ] No sensitive data is exposed in client-side code
+
+## Database Schema Requirements
+
+User-owned tables MUST include a `userId` column that:
+- References the Clerk user ID (string)
+- Is included in every query for that table
+- Has appropriate database indexes for performance
+
+Example:
+```typescript
+export const decksTable = pgTable('decks', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: text('user_id').notNull(), // Clerk user ID
+  title: text('title').notNull(),
+  // ... other fields
+});
+```
+
+## NEVER DO
+
+- ❌ Query user data without userId filtering
+- ❌ Trust user ID from client-side (forms, params without verification)
+- ❌ Implement custom authentication alongside Clerk
+- ❌ Allow cross-user data access through any code path
+- ❌ Expose sensitive user data in public API responses
+
+## ALWAYS DO
+
+- ✅ Use `auth()` from Clerk to get authenticated user
+- ✅ Filter all user data queries by `userId`
+- ✅ Verify resource ownership before operations
+- ✅ Return appropriate HTTP status codes (401, 404)
+- ✅ Test data isolation between users
+- ✅ Use TypeScript to enforce user ID parameters
+
+This rule is critical for data security and must be followed without exception.

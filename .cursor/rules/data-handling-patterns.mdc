@@ -1,0 +1,253 @@
+---
+alwaysApply: true
+---
+
+# Data Handling & Server-Side Patterns
+
+This project follows strict server-side data handling patterns for security, performance, and consistency. All data operations MUST follow these guidelines.
+
+## Data Retrieval Rules
+
+### Server Components Only
+- **ALL data fetching** must be done in React Server Components
+- **NEVER fetch data** in client components using useEffect, useState, or similar hooks
+- **Server components** have direct database access and better performance
+
+```typescript
+// ✅ GOOD - Server Component data fetching
+export default async function DecksPage() {
+  const { userId } = auth();
+  if (!userId) redirect('/sign-in');
+  
+  const decks = await db.select().from(decksTable)
+    .where(eq(decksTable.userId, userId));
+  
+  return <DecksGrid decks={decks} />;
+}
+
+// ❌ BAD - Client-side data fetching
+export default function DecksPage() {
+  const [decks, setDecks] = useState([]);
+  
+  useEffect(() => {
+    fetch('/api/decks').then(res => res.json()).then(setDecks);
+  }, []);
+  
+  return <DecksGrid decks={decks} />;
+}
+```
+
+### Database Access Pattern
+- Server components can directly import and use `db` from [src/db/index.ts](mdc:src/db/index.ts)
+- Always use Drizzle ORM queries as defined in the database rules
+- Always include user authentication and ownership checks
+
+## Data Mutations Rules
+
+### Server Actions Only
+- **ALL database mutations** (INSERT, UPDATE, DELETE) must be done via Next.js Server Actions
+- **NEVER use API routes** for database mutations
+- **Server Actions** provide better type safety and automatic revalidation
+
+```typescript
+// ✅ GOOD - Server Action for mutations
+'use server';
+
+import { auth } from '@clerk/nextjs/server';
+import { db } from '@/db';
+import { decksTable } from '@/db/schema';
+import { revalidatePath } from 'next/cache';
+
+export async function createDeck(data: CreateDeckInput) {
+  const { userId } = auth();
+  if (!userId) throw new Error('Unauthorized');
+  
+  // Validation happens here (see validation rules below)
+  const validatedData = createDeckSchema.parse(data);
+  
+  await db.insert(decksTable).values({
+    ...validatedData,
+    userId,
+  });
+  
+  revalidatePath('/dashboard');
+}
+
+// ❌ BAD - API route for mutations
+export async function POST(request: Request) {
+  const data = await request.json();
+  // Don't do this - use server actions instead
+}
+```
+
+### Server Action File Organization
+- Create server actions in dedicated files: `src/actions/deck-actions.ts`, `src/actions/card-actions.ts`
+- Export individual action functions, not default exports
+- Always use `'use server'` directive at the top of action files
+
+## Data Validation Rules
+
+### Zod Schema Validation
+- **ALL data validation** must be done using Zod schemas
+- **EVERY server action** must validate input data with Zod
+- **Create dedicated schema files** for different data types
+
+```typescript
+// ✅ GOOD - Zod validation in server actions
+import { z } from 'zod';
+
+const createDeckSchema = z.object({
+  title: z.string().min(1, 'Title is required').max(100, 'Title too long'),
+  description: z.string().optional(),
+});
+
+export type CreateDeckInput = z.infer<typeof createDeckSchema>;
+
+export async function createDeck(data: CreateDeckInput) {
+  const validatedData = createDeckSchema.parse(data); // Throws if invalid
+  // ... rest of action
+}
+
+// ❌ BAD - No validation
+export async function createDeck(data: any) {
+  // Direct use without validation
+}
+```
+
+### Schema File Organization
+- Create schema files in `src/schemas/` directory
+- Export both the schema and the inferred TypeScript type
+- Use descriptive names: `deck-schemas.ts`, `card-schemas.ts`
+
+```typescript
+// src/schemas/deck-schemas.ts
+import { z } from 'zod';
+
+export const createDeckSchema = z.object({
+  title: z.string().min(1).max(100),
+  description: z.string().optional(),
+});
+
+export const updateDeckSchema = createDeckSchema.partial().extend({
+  id: z.string().uuid(),
+});
+
+export type CreateDeckInput = z.infer<typeof createDeckSchema>;
+export type UpdateDeckInput = z.infer<typeof updateDeckSchema>;
+```
+
+## TypeScript Type Requirements
+
+### Strongly Typed Server Actions
+- **NEVER use FormData as parameter type** in server actions
+- **ALWAYS define explicit TypeScript interfaces** for server action parameters
+- **Use Zod inferred types** for consistency between validation and TypeScript
+
+```typescript
+// ✅ GOOD - Proper TypeScript typing
+export async function updateCard(data: UpdateCardInput) {
+  const validatedData = updateCardSchema.parse(data);
+  // ... implementation
+}
+
+// ❌ BAD - Using FormData directly
+export async function updateCard(formData: FormData) {
+  const front = formData.get('front') as string;
+  // Don't do this
+}
+```
+
+### Form Handling Pattern
+- Use controlled components or form libraries that provide structured data
+- Convert form data to typed objects before passing to server actions
+
+```typescript
+// ✅ GOOD - Form handling with typed data
+function CreateDeckForm() {
+  const [formData, setFormData] = useState<CreateDeckInput>({
+    title: '',
+    description: '',
+  });
+  
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    await createDeck(formData); // Typed data passed to server action
+  };
+  
+  return (
+    <form onSubmit={handleSubmit}>
+      <input 
+        value={formData.title}
+        onChange={(e) => setFormData({...formData, title: e.target.value})}
+      />
+    </form>
+  );
+}
+```
+
+## Error Handling
+
+### Server Action Error Handling
+- Use Zod validation errors for user-friendly messages
+- Return error states from server actions, don't throw in user-facing scenarios
+- Use `redirect()` for navigation after successful mutations
+
+```typescript
+export async function createDeck(data: CreateDeckInput) {
+  try {
+    const validatedData = createDeckSchema.parse(data);
+    
+    const { userId } = auth();
+    if (!userId) return { error: 'Unauthorized' };
+    
+    await db.insert(decksTable).values({
+      ...validatedData,
+      userId,
+    });
+    
+    revalidatePath('/dashboard');
+    return { success: true };
+    
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return { error: 'Invalid data provided' };
+    }
+    return { error: 'Something went wrong' };
+  }
+}
+```
+
+## Required Patterns Checklist
+
+For every data operation:
+
+- [ ] Data retrieval: Done in server components
+- [ ] Database mutations: Done via server actions  
+- [ ] Input validation: Uses Zod schemas
+- [ ] TypeScript types: Properly defined (not FormData)
+- [ ] User authentication: Verified via Clerk
+- [ ] Database queries: Use Drizzle ORM
+- [ ] Error handling: Graceful with user-friendly messages
+- [ ] Revalidation: Cache invalidated after mutations
+
+## NEVER DO
+
+- ❌ Fetch data in client components
+- ❌ Use API routes for database mutations
+- ❌ Skip Zod validation in server actions
+- ❌ Use FormData as TypeScript type for server actions
+- ❌ Perform database operations without user authentication
+- ❌ Use raw SQL or bypass Drizzle ORM
+
+## ALWAYS DO
+
+- ✅ Fetch data in server components
+- ✅ Use server actions for all mutations
+- ✅ Validate all input with Zod schemas
+- ✅ Define proper TypeScript types
+- ✅ Verify user authentication for all operations
+- ✅ Use Drizzle ORM for database operations
+- ✅ Revalidate cache after mutations
+- ✅ Handle errors gracefully
+
+This pattern ensures type safety, security, and optimal performance for the flashcards application.
